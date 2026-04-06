@@ -6,32 +6,47 @@ import Review from "../models/Review.js";
 
 const router = express.Router();
 
-router.get("/with-reviews/all", protect, async (req, res) => {
-    try 
+router.get("/with-reviews/all", async (req, res) => {
+    try
     {
-        const songs = await Song.find();
+        const songs = await Song.aggregate([
+            {
+                $lookup: {
+                    from: "reviews",
+                    localField: "_id",
+                    foreignField: "song",
+                    as: "reviews"
+                }
+            },
+            {
+                $addFields: {
+                    reviewCount: { $size: "$reviews" },
+                    averageRating: {
+                        $cond: [
+                            { $gt: [{ $size: "$reviews" }, 0] },
+                            { $round: [{ $avg: "$reviews.rating" }, 1] },
+                            0
+                        ]
+                    }
+                }
+            },
+            {
+                $match: {
+                    reviewCount: { $gt: 0 }
+                }
+            },
+            {
+                $sort: {
+                    reviewCount: -1,
+                    averageRating: -1,
+                    createdAt: -1
+                }
+            }
+        ]);
 
-        const songsWithReviews = await Promise.all(
-            songs.map(async (song) => {
-                const reviews = await Review.find({ song: song._id });
-
-                const reviewCount = reviews.length;
-                const averageRating =
-                    reviewCount > 0
-                        ? reviews.reduce((sum, review) => sum + review.rating, 0) / reviewCount
-                        : 0;
-
-                return {
-                    ...song.toObject(),
-                    reviewCount,
-                    averageRating: Number(averageRating.toFixed(1))
-                };
-            })
-        );
-
-        res.json(songsWithReviews);
-    } 
-    catch (error) 
+        res.json(songs);
+    }
+    catch (error)
     {
         res.status(500).json({ message: error.message });
     }
